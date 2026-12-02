@@ -578,7 +578,7 @@ function Update-AgentView {
         $compStr = if($dist -and $null -ne $dist.compression_mib){$dist.compression_mib.ToString()+' MiB (F:'+$dist.compression_flushes+')'}else{'N/D'}
         $winReclaims = if($dist){$dist.windows_reclaims}else{0}
         $browserReclaims = if($dist){$dist.browser_subprocess_reclaims}else{0}
-        $defSubTag = if($dist -and $dist.defender_governor_active){' | Def: 15% OK'}else{' | Def: No'}
+        $defSubTag = if($dist -and $dist.defender_governor_active){' | Def: 10% OK'}else{' | Def: No'}
         $hasKernelAlert = ($dist -and ![string]::IsNullOrWhiteSpace([string]$dist.kernel_pool_warning))
         if($hasKernelAlert){
             $npMiB = if($null -ne $dist.kernel_nonpaged_mib){[math]::Round([double]$dist.kernel_nonpaged_mib,0)}else{0}
@@ -594,10 +594,10 @@ function Update-AgentView {
         }
 
         if($dist -and $dist.defender_governor_active){
-            $defenderBtn.Text = 'Defender: 15% OK'
+            $defenderBtn.Text = 'Defender: 10% OK'
             Set-ButtonStyle $defenderBtn $cBtnGreenActiveBg $cBtnGreenActiveBorder $cBtnGreenActiveText $cBtnGreenActiveHover
         }else{
-            $defenderBtn.Text = 'Limita Defender'
+            $defenderBtn.Text = 'Gestisci Defender'
             Set-ButtonStyle $defenderBtn $cBtnBaseBg $cBtnBaseBorder $cBtnBaseText $cBtnBaseHover
         }
 
@@ -706,37 +706,151 @@ $flushCompBtn.Add_Click({
     }catch{$lblIntervention.Text = 'Errore svuotamento compressione: '+$_.Exception.Message}
 })
 
+function Invoke-ElevatedDefenderAction([string]$DefAction, [int]$MaxCpu = 10) {
+    $applyScript = Join-Path $PSScriptRoot 'apply-defender-limit.ps1'
+    $wsRoot = Split-Path -Path $PSScriptRoot -Parent
+    $resFile = Join-Path ([IO.Path]::GetTempPath()) ('ame-def-' + [guid]::NewGuid().ToString('N') + '.json')
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    try {
+        if ($isAdm) {
+            & $applyScript -Action $DefAction -MaxCpu $MaxCpu -WorkspaceRoot $wsRoot -ResultPath $resFile | Out-Null
+            $exit = $LASTEXITCODE
+        } else {
+            $arg = ('-NoProfile -ExecutionPolicy Bypass -File "' + $applyScript + '" -Action ' + $DefAction + ' -MaxCpu ' + $MaxCpu + ' -WorkspaceRoot "' + $wsRoot + '" -ResultPath "' + $resFile + '"')
+            $elev = Start-Process -FilePath $psExe -ArgumentList $arg -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+            $exit = $elev.ExitCode
+        }
+        $data = $null
+        if (Test-Path -LiteralPath $resFile) {
+            try { $data = Get-Content -LiteralPath $resFile -Raw | ConvertFrom-Json } catch {}
+        }
+        return [pscustomobject]@{ ExitCode = $exit; Data = $data }
+    } finally {
+        try { if (Test-Path -LiteralPath $resFile) { [IO.File]::Delete($resFile) } } catch {}
+    }
+}
+
+function Show-DefenderDialog {
+    $dlg = New-Object Windows.Forms.Form
+    $dlg.Text = 'ControlRAM - Ispettore & Controllo Windows Defender'
+    $dlg.Size = New-Object Drawing.Size(760, 520)
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+    $dlg.BackColor = $cBg
+    $dlg.ForeColor = $cText
+    $dlg.Font = New-Object Drawing.Font('Segoe UI', 9.5)
+
+    $lblHead = New-Object Windows.Forms.Label
+    $lblHead.Location = New-Object Drawing.Point(16, 12); $lblHead.Size = New-Object Drawing.Size(720, 24)
+    $lblHead.Text = 'DIAGNOSTICA IN TEMPO REALE E CONTROLLO CPU WINDOWS DEFENDER (MsMpEng.exe)'
+    $lblHead.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
+    $lblHead.ForeColor = $cCyanLight
+
+    $txtReport = New-Object Windows.Forms.TextBox
+    $txtReport.Location = New-Object Drawing.Point(16, 42); $txtReport.Size = New-Object Drawing.Size(716, 360)
+    $txtReport.Multiline = $true
+    $txtReport.ReadOnly = $true
+    $txtReport.ScrollBars = 'Vertical'
+    $txtReport.BackColor = $cConsoleBg
+    $txtReport.ForeColor = [Drawing.Color]::FromArgb(226, 232, 240)
+    $txtReport.Font = New-Object Drawing.Font('Consolas', 9.0)
+    $txtReport.BorderStyle = [Windows.Forms.BorderStyle]::FixedSingle
+
+    $refreshReport = {
+        $txtReport.Text = "Campionamento CPU, I/O disco e Event Log di Windows Defender in corso..."
+        $dlg.Refresh()
+        try {
+            $inspScript = Join-Path $PSScriptRoot 'defender-inspector.ps1'
+            $repOut = (& $inspScript -MaxCpuTarget 10) | Out-String
+            $txtReport.Text = $repOut.Trim()
+        } catch {
+            $txtReport.Text = 'Errore ispezione Defender: ' + $_.Exception.Message
+        }
+    }
+
+    $btnSlow10  = New-StyledButton 'Applica 10% Lento'    (New-Object Drawing.Size(155, 34)) $cBtnGreenActiveBg $cBtnGreenActiveBorder $cBtnGreenActiveText $cBtnGreenActiveHover
+    $btnSlow10.Location = New-Object Drawing.Point(16, 418)
+
+    $btnTrace   = New-StyledButton 'Analisi 5s (Cosa scansiona)' (New-Object Drawing.Size(195, 34)) $cBtnPrimaryBg $cBtnPrimaryBorder $cBtnPrimaryText $cBtnPrimaryHover
+    $btnTrace.Location = New-Object Drawing.Point(179, 418)
+
+    $btnStop    = New-StyledButton 'Stop Scan / Pausa 10m' (New-Object Drawing.Size(185, 34)) $cBtnDangerBg $cBtnDangerBorder $cBtnDangerText $cBtnDangerHover
+    $btnStop.Location = New-Object Drawing.Point(382, 418)
+
+    $btnResume  = New-StyledButton 'Riattiva / Aggiorna'  (New-Object Drawing.Size(158, 34)) $cBtnBaseBg $cBtnBaseBorder $cBtnBaseText $cBtnBaseHover
+    $btnResume.Location = New-Object Drawing.Point(574, 418)
+
+    $btnSlow10.Add_Click({
+        try {
+            $txtReport.Text = "Applicazione Modalita Lenta 10% CPU + LowPriority + NoCatchup (conferma eventuale UAC)..."
+            $dlg.Refresh()
+            $res = Invoke-ElevatedDefenderAction 'Slow10' 10
+            try { [void](Invoke-AmeInternalApiCommand -Command @{command='optimize_defender'} -Root $PSScriptRoot) } catch {}
+            & $refreshReport
+            if ($res.Data -and $res.Data.message) { $lblIntervention.Text = [string]$res.Data.message }
+        } catch {
+            $txtReport.Text = "Operazione annullata o non riuscita: " + $_.Exception.Message
+        }
+    })
+
+    $btnTrace.Add_Click({
+        try {
+            $txtReport.Text = "Registrazione traccia profonda di Windows Defender per 5 secondi (conferma UAC)..."
+            $dlg.Refresh()
+            $res = Invoke-ElevatedDefenderAction 'DeepTrace5s' 10
+            if ($res.Data -and $res.Data.ok) {
+                $txtReport.Text = ("=== ANALISI PROFONDA DEFENDER (5 SECONDI) ===`r`n" + [string]$res.Data.report)
+            } else {
+                $msgErr = if($res.Data -and $res.Data.message){$res.Data.message}else{'Trace non completata.'}
+                $txtReport.Text = $msgErr
+            }
+        } catch {
+            $txtReport.Text = "Analisi profonda annullata: " + $_.Exception.Message
+        }
+    })
+
+    $btnStop.Add_Click({
+        $choice = [Windows.Forms.MessageBox]::Show(
+            "Scegli come fermare Windows Defender adesso:`r`n`r`n- SI': Ferma scansioni attive + PAUSA Real-Time per 10 minuti (si riattiva in automatico).`r`n- NO: Ferma solo scansioni MpCmdRun attive e riduci CPU al 5% mantenendo Real-Time acceso.`r`n- ANNULLA: Nessuna modifica.",
+            'Stop / Frena Windows Defender',
+            [Windows.Forms.MessageBoxButtons]::YesNoCancel,
+            [Windows.Forms.MessageBoxIcon]::Warning
+        )
+        if ($choice -eq [Windows.Forms.DialogResult]::Cancel) { return }
+        $act = if ($choice -eq [Windows.Forms.DialogResult]::Yes) { 'Pause10Min' } else { 'StopScan' }
+        try {
+            $res = Invoke-ElevatedDefenderAction $act 10
+            try { [void](Invoke-AmeInternalApiCommand -Command @{command='optimize_defender'} -Root $PSScriptRoot) } catch {}
+            & $refreshReport
+            if ($res.Data -and $res.Data.message) { $lblIntervention.Text = [string]$res.Data.message }
+        } catch {
+            $txtReport.Text = "Comando annullato: " + $_.Exception.Message
+        }
+    })
+
+    $btnResume.Add_Click({
+        try {
+            $inspScript = Join-Path $PSScriptRoot 'defender-inspector.ps1'
+            $curJson = (& $inspScript -AsJson -MaxCpuTarget 10) | ConvertFrom-Json
+            if ($curJson -and -not $curJson.realtime_enabled) {
+                $res = Invoke-ElevatedDefenderAction 'ResumeRealtime' 10
+                try { [void](Invoke-AmeInternalApiCommand -Command @{command='optimize_defender'} -Root $PSScriptRoot) } catch {}
+                if ($res.Data -and $res.Data.message) { $lblIntervention.Text = [string]$res.Data.message }
+            }
+        } catch {}
+        & $refreshReport
+    })
+
+    [void]$dlg.Controls.AddRange(@($lblHead, $txtReport, $btnSlow10, $btnTrace, $btnStop, $btnResume))
+    $dlg.Add_Shown({ & $refreshReport })
+    [void]$dlg.ShowDialog($view)
+}
+
 $defenderBtn.Add_Click({
     try{
-        $lblIntervention.Text = 'Verifica e applicazione limite CPU 15% + Low Priority per Windows Defender...'
-        $view.Refresh()
-        $defRes = Invoke-AmeInternalApiCommand -Command @{command='optimize_defender'} -Root $PSScriptRoot
-        if($defRes -and $defRes.requires_admin){
-            $lblIntervention.Text = 'Richiesta elevazione Amministratore (UAC) per applicare il limite reale a Windows Defender...'
-            $view.Refresh()
-            $applyScript = Join-Path $PSScriptRoot 'apply-defender-limit.ps1'
-            $wsRoot = Split-Path -Path $PSScriptRoot -Parent
-            $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            try{
-                $elev = Start-Process -FilePath $psExe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "' + $applyScript + '" -MaxCpu 15 -WorkspaceRoot "' + $wsRoot + '"') -Verb RunAs -WindowStyle Hidden -Wait -PassThru
-                if($elev.ExitCode -eq 0){
-                    $defRes = Invoke-AmeInternalApiCommand -Command @{command='optimize_defender'} -Root $PSScriptRoot
-                    if($defRes -and $defRes.ok){
-                        $lblIntervention.Text = $defRes.message
-                    }else{
-                        $lblIntervention.Text = 'Windows Defender aggiornato via UAC, in attesa conferma telemetria.'
-                    }
-                }else{
-                    $lblIntervention.Text = 'Applicazione limite Defender fallita (codice ' + $elev.ExitCode + '). Verifica Tamper Protection.'
-                }
-            }catch{
-                $lblIntervention.Text = 'Elevazione UAC annullata: il limite CPU su Windows Defender NON e stato applicato.'
-            }
-        }elseif($defRes -and $defRes.message){
-            $lblIntervention.Text = $defRes.message
-        }else{
-            $lblIntervention.Text = 'Stato Windows Defender verificato.'
-        }
+        Show-DefenderDialog
         Update-AgentView
     }catch{$lblIntervention.Text = 'Errore Defender: '+$_.Exception.Message}
 })
@@ -746,6 +860,7 @@ $purgeKernelBtn.Add_Click({
         $lblIntervention.Text = 'Svuotamento Kernel Cache, Standby List e pulizia log in corso...'
         $lblIntervention.ForeColor = $cAmber
         $view.Refresh()
+        try { [void](Invoke-AmeInternalApiCommand -Command @{command='flush_compression'} -Root $PSScriptRoot) } catch {}
         $purgeRes = $null
         try {
             $purgeRes = Invoke-AmeInternalApiCommand -Command @{command='purge_kernel'} -Root $PSScriptRoot
@@ -768,7 +883,6 @@ $purgeKernelBtn.Add_Click({
                     }
                     $finalMsg = if($pData -and $pData.message){ [string]$pData.message }else{ 'Svuotamento Kernel Cache, Standby List e pulizia log completati.' }
                     try { [void](Invoke-AmeInternalApiCommand -Command @{command='clear_logs';message=$finalMsg} -Root $PSScriptRoot) } catch {}
-                    try { [void](Invoke-AmeInternalApiCommand -Command @{command='flush_compression'} -Root $PSScriptRoot) } catch {}
                     $log.Text = ''
                     $lblIntervention.Text = $finalMsg
                     $lblIntervention.ForeColor = $cGreen
@@ -783,7 +897,6 @@ $purgeKernelBtn.Add_Click({
                 $lblIntervention.ForeColor = $cAmber
             }
         }elseif($purgeRes -and $purgeRes.ok){
-            try { [void](Invoke-AmeInternalApiCommand -Command @{command='flush_compression'} -Root $PSScriptRoot) } catch {}
             $log.Text = ''
             $lblIntervention.Text = $(if($purgeRes.message){$purgeRes.message}else{'Svuotamento Kernel Cache e pulizia log completati.'})
             $lblIntervention.ForeColor = $cGreen

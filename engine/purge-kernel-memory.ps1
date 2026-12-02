@@ -97,23 +97,30 @@ public static class AmeKernelPurgeNative {
         }
     }
 
-    public static int PurgeMemoryLists(out int cacheTrimmed) {
-        EnablePrivilege("SeProfileSingleProcessPrivilege");
-        EnablePrivilege("SeIncreaseQuotaPrivilege");
+    public static int[] PurgeMemoryListsDetailed() {
+        bool p1 = EnablePrivilege("SeProfileSingleProcessPrivilege");
+        bool p2 = EnablePrivilege("SeIncreaseQuotaPrivilege");
 
-        int okCount = 0;
         int cmdEmptyWs = 2;       // MemoryEmptyWorkingSets
         int cmdFlushMod = 3;      // MemoryFlushModifiedList
         int cmdPurgeStandby = 4;  // MemoryPurgeStandbyList
         int cmdPurgeLow = 5;      // MemoryPurgeLowPriorityStandbyList
 
-        if (NtSetSystemInformation(80, ref cmdEmptyWs, sizeof(int)) == 0) okCount++;
-        if (NtSetSystemInformation(80, ref cmdFlushMod, sizeof(int)) == 0) okCount++;
-        if (NtSetSystemInformation(80, ref cmdPurgeStandby, sizeof(int)) == 0) okCount++;
-        if (NtSetSystemInformation(80, ref cmdPurgeLow, sizeof(int)) == 0) okCount++;
+        int stWs = NtSetSystemInformation(80, ref cmdEmptyWs, sizeof(int));
+        int stMod = NtSetSystemInformation(80, ref cmdFlushMod, sizeof(int));
+        int stStandby = NtSetSystemInformation(80, ref cmdPurgeStandby, sizeof(int));
+        int stLow = NtSetSystemInformation(80, ref cmdPurgeLow, sizeof(int));
+        int cacheTrimmed = SetSystemFileCacheSize(new IntPtr(-1), new IntPtr(-1), 0) ? 1 : 0;
 
-        cacheTrimmed = SetSystemFileCacheSize(new IntPtr(-1), new IntPtr(-1), 0) ? 1 : 0;
-        return okCount;
+        return new int[] {
+            p1 ? 1 : 0,
+            p2 ? 1 : 0,
+            stWs,
+            stMod,
+            stStandby,
+            stLow,
+            cacheTrimmed
+        };
     }
 }
 '@
@@ -134,9 +141,16 @@ function Get-KernelSnap {
 
 $before = Get-KernelSnap
 
-# 1. Svuotamento liste memoria kernel (WorkingSets -> Modified -> Standby -> LowPriorityStandby) e FileCache
-$cacheTrimmed = 0
-$listsPurged = [AmeKernelPurgeNative]::PurgeMemoryLists([ref]$cacheTrimmed)
+# 1. Svuotamento liste memoria kernel (WorkingSets -> Modified -> Standby -> LowPriorityStandby) e FileCache con verifica NTSTATUS
+$det = [AmeKernelPurgeNative]::PurgeMemoryListsDetailed()
+$privProfileOk = ($det[0] -eq 1)
+$privQuotaOk = ($det[1] -eq 1)
+$stWs = $det[2]
+$stMod = $det[3]
+$stStandby = $det[4]
+$stLow = $det[5]
+$cacheTrimmed = $det[6]
+$listsPurged = (@($stWs, $stMod, $stStandby, $stLow) | Where-Object { $_ -eq 0 }).Count
 
 # 2. Se TiWorker.exe ha un handle leak (>= 50k), terminalo in sicurezza
 $tiKilled = 0
@@ -159,9 +173,12 @@ if ($CleanLogs) {
         $targets += @(Get-ChildItem -LiteralPath $reportsDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.txt','.log') })
     }
     if (Test-Path -LiteralPath $agentDir) {
+        $cutoff = [DateTime]::UtcNow.AddMinutes(-2)
         $targets += @(Get-ChildItem -LiteralPath $agentDir -File -ErrorAction SilentlyContinue | Where-Object {
             $_.Name -match '^agent-events-[1-3]\.jsonl$' -or
             $_.Name -match '^inventory-[0-1]\.jsonl$' -or
+            ($_.Name -match '^inventory-[0-1]\.stop$' -and $_.LastWriteTimeUtc -lt $cutoff) -or
+            $_.Name -eq 'startup-error.json' -or
             $_.Extension -eq '.tmp'
         })
     }
@@ -187,6 +204,8 @@ $logsFreedKB = [math]::Round($logsFreedKB, 1)
 $resObj = @{
     ok = ($listsPurged -gt 0 -or $cacheTrimmed -gt 0 -or $tiKilled -gt 0 -or $logsRemoved -gt 0)
     requires_admin = $false
+    privileges = @{ profile_single_process = $privProfileOk; increase_quota = $privQuotaOk }
+    ntstatus = @{ empty_ws = $stWs; flush_modified = $stMod; purge_standby = $stStandby; purge_low_standby = $stLow }
     lists_purged = $listsPurged
     cache_trimmed = ($cacheTrimmed -gt 0)
     tiworker_killed = $tiKilled
@@ -200,10 +219,10 @@ $resObj = @{
     nonpaged_after_mib = $after.NonPagedMiB
     nonpaged_drop_mib = $npDrop
     paged_drop_mib = $pgDrop
-    message = ("SVUOTAMENTO KERNEL & LOG: RAM disp. {0:N1} -> {1:N1} MiB ({2:+0.0;-0.0;0.0} MiB) | SysCache {3:+0.0;-0.0;0.0} MiB | NP {4:N1} -> {5:N1} MiB | Log rimossi: {6}." -f $before.AvailMiB, $after.AvailMiB, $availGain, (-$cacheDrop), $before.NonPagedMiB, $after.NonPagedMiB, $logsRemoved)
+    message = ("KERNEL & LOG ({0}/4 liste NT svuotate): RAM disp. {1:N1} -> {2:N1} MiB ({3:+0.0;-0.0;0.0} MiB) | SysCache {4:+0.0;-0.0;0.0} MiB | NP {5:N1} -> {6:N1} MiB | File log rimossi: {7} ({8:N1} KB)." -f $listsPurged, $before.AvailMiB, $after.AvailMiB, $availGain, (-$cacheDrop), $before.NonPagedMiB, $after.NonPagedMiB, $logsRemoved, $logsFreedKB)
 }
 
-$jsonOut = $resObj | ConvertTo-Json -Compress
+$jsonOut = $resObj | ConvertTo-Json -Depth 4 -Compress
 if (-not [string]::IsNullOrWhiteSpace($ResultPath)) {
     try {
         [IO.File]::WriteAllText($ResultPath, $jsonOut, (New-Object Text.UTF8Encoding($false)))

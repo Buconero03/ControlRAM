@@ -286,7 +286,7 @@ function Restore-AllAgentProcesses {
     if($a){$a.RestoredProcesses+=$count}
     return $count
 }
-function Get-AmeDefenderRealStatus([int]$MaxCpu = 15) {
+function Get-AmeDefenderRealStatus([int]$MaxCpu = 10) {
     $st = @{
         readable = $false
         applied = $false
@@ -294,6 +294,7 @@ function Get-AmeDefenderRealStatus([int]$MaxCpu = 15) {
         low_priority = $false
         throttle_all_scans = $false
         throttle_on_idle = $false
+        realtime_enabled = $true
         tamper_protected = $null
         error = ''
     }
@@ -310,12 +311,15 @@ function Get-AmeDefenderRealStatus([int]$MaxCpu = 15) {
     }
     try {
         $cs = Get-MpComputerStatus -ErrorAction SilentlyContinue
-        if ($cs) { $st.tamper_protected = [bool]$cs.IsTamperProtected }
+        if ($cs) {
+            $st.tamper_protected = [bool]$cs.IsTamperProtected
+            $st.realtime_enabled = [bool]$cs.RealTimeProtectionEnabled
+        }
     } catch {}
     return [pscustomobject]$st
 }
 function Invoke-AmeDefenderOptimization($a) {
-    $maxCpu = if ($a.Config.windows_defender_max_cpu_percent) { [int]$a.Config.windows_defender_max_cpu_percent } else { 15 }
+    $maxCpu = if ($a.Config.windows_defender_max_cpu_percent) { [int]$a.Config.windows_defender_max_cpu_percent } else { 10 }
     $result = @{
         ok = $false
         requires_admin = $false
@@ -340,9 +344,9 @@ function Invoke-AmeDefenderOptimization($a) {
         $applyError = ''
 
         if ($isAdmin) {
-            # 1. Throttling CPU reale Windows Defender (nome parametri esatto + LowCpuPriority)
+            # 1. Modalita Lenta Windows Defender (10% CPU + LowCpuPriority + Stop Catchup + CacheMaintenance Off)
             try {
-                Set-MpPreference -ScanAvgCPULoadFactor $maxCpu -ThrottleForScheduledScanOnly $false -DisableCpuThrottleOnIdleScans $false -EnableLowCpuPriority $true -AllowSwitchToAsyncInspection $true -ErrorAction Stop
+                Set-MpPreference -ScanAvgCPULoadFactor $maxCpu -ThrottleForScheduledScanOnly $false -DisableCpuThrottleOnIdleScans $false -EnableLowCpuPriority $true -AllowSwitchToAsyncInspection $true -DisableCatchupQuickScan $true -DisableCatchupFullScan $true -ScanOnlyIfIdleEnabled $true -DisableCacheMaintenance $true -ErrorAction Stop
                 $result.cpu_throttled = $true
             } catch {
                 $applyError = $_.Exception.Message
@@ -752,7 +756,7 @@ function Invoke-DistributedMemoryCycle([double]$Now,[bool]$Force=$false) {
                 }
             }else{
                 if($elapsedDefender -ge 30){
-                    $maxCpu = if($a.Config.windows_defender_max_cpu_percent){ [int]$a.Config.windows_defender_max_cpu_percent }else{ 15 }
+                    $maxCpu = if($a.Config.windows_defender_max_cpu_percent){ [int]$a.Config.windows_defender_max_cpu_percent }else{ 10 }
                     $realDef = Get-AmeDefenderRealStatus $maxCpu
                     $a.DefenderOptimized = [bool]$realDef.applied
                     $a.LastDefenderOptimizationEpoch = $nowEpoch

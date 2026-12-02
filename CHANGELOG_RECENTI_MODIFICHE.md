@@ -62,12 +62,19 @@ Dopo l'introduzione della *Cascade Decompression* (documentata in [`CHANGELOG_LA
 ### 2.7 Bottone Dashboard "Svuota Kernel & Log" (Nuova Funzionalità)
 * **Nuovo modulo [`engine/purge-kernel-memory.ps1`](engine/purge-kernel-memory.ps1):**
   * Abilita i privilegi `SeProfileSingleProcessPrivilege` e `SeIncreaseQuotaPrivilege` nel token Windows.
-  * Esegue via API native NT (`NtSetSystemInformation(SystemMemoryListInformation)` e `SetSystemFileCacheSize`) lo svuotamento ordinato di: Kernel/System Working Sets, Modified Page List, Standby List, Low-Priority Standby List e System File Cache.
-  * Termina eventuali istanze `TiWorker.exe` incastrate con `>= 50.000` handle aperti e rimuove i file di log diagnostici/rotati obsoleti.
+  * Esegue via API native NT (`NtSetSystemInformation(SystemMemoryListInformation)` e `SetSystemFileCacheSize`) lo svuotamento ordinato di: Kernel/System Working Sets, Modified Page List, Standby List, Low-Priority Standby List e System File Cache, restituendo i codici `NTSTATUS` reali per ciascuna operazione.
+  * Termina eventuali istanze `TiWorker.exe` incastrate con `>= 50.000` handle aperti e rimuove i file di log diagnostici/rotati obsoleti (inclusi `.stop` orfani).
 * **Integrazione IPC & UI ([`engine/agent-runtime.ps1`](engine/agent-runtime.ps1), [`engine/agent-dashboard.ps1`](engine/agent-dashboard.ps1), [`engine/agent-model.ps1`](engine/agent-model.ps1)):**
-  * Aggiunto il nuovo pulsante ambra **`Svuota Kernel & Log`** direttamente nella Dashboard (con elevazione UAC automatica on-demand se l'agente è in modalità utente standard), azzeramento immediato della console eventi live (`purge_kernel` / `clear_logs`) e avvio contestuale del flush compressione.
+  * Aggiunto il nuovo pulsante ambra **`Svuota Kernel & Log`** direttamente nella Dashboard (con elevazione UAC automatica on-demand se l'agente è in modalità utente standard), esecuzione contestuale del flush compressione prima della pulizia log (`clear_logs` / `purge_kernel`) per mantenere la console realmente azzerata.
   * Compattata la visualizzazione di allerta nella Card `MEMORIA E RISPARMIO` (`Kernel NP: X MiB (!)`) per impedire il taglio verticale del testo.
   * Impostato `LastCompressionFlushEpoch = $null` all'avvio per consentire il flush automatico immediato qualora la memoria compressa superi la soglia già all'apertura.
+
+### 2.8 Ispettore Attività Windows Defender, Limite 10% Lento & Stop Rapido
+* **Nuovo ispettore [`engine/defender-inspector.ps1`](engine/defender-inspector.ps1) + [`STATO_DEFENDER.cmd`](STATO_DEFENDER.cmd):**
+  * Mostra in tempo reale cosa sta facendo Windows Defender (`MsMpEng.exe`): CPU%, RAM, Disco I/O (MB/s), eventuali scansioni `Quick`/`Full`/`MpCmdRun` attive, processi ad alto I/O correlati (es. `cl.exe`, `python.exe`, `git.exe`), stato reale dei limiti e ultimi eventi dal registro `Microsoft-Windows-Windows Defender/Operational`.
+* **Nuovi controlli in [`engine/apply-defender-limit.ps1`](engine/apply-defender-limit.ps1) e finestra dedicata nella Dashboard ([`engine/agent-dashboard.ps1`](engine/agent-dashboard.ps1)):**
+  * Soglia predefinita abbassata dal 15% al **`10%`** in [`engine/agent-config.json`](engine/agent-config.json) e impostazioni lente (`EnableLowCpuPriority`, `DisableCatchupQuickScan`, `DisableCatchupFullScan`, `ScanOnlyIfIdleEnabled`, `DisableCacheMaintenance`).
+  * Pulsante **`Gestisci Defender`** / **`Defender: 10% OK`**: apre la finestra *Ispettore & Controllo Windows Defender* con **`Applica 10% Lento`**, **`Analisi 5s (Cosa scansiona)`** (via `New-MpPerformanceRecording` + `Get-MpPerformanceReport`), **`Stop Scan / Pausa 10m`** (ferma `MpCmdRun`, riduce al 5% o pausa Real-Time per 10 minuti con auto-ripristino garantito) e **`Riattiva / Aggiorna`**.
 
 ---
 

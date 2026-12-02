@@ -7,7 +7,7 @@ function Get-AgentConfig([string]$Path) {
         $v=$c.PSObject.Properties[$rule[0]].Value
         if($null -eq $v -or [double]::IsNaN([double]$v) -or [double]::IsInfinity([double]$v) -or [double]$v -ne [math]::Floor([double]$v) -or $v -lt $rule[1] -or $v -gt $rule[2]){throw ('Configurazione agente: valore non valido per '+$rule[0])}
     }
-    foreach($flag in @('automatic_windows_reclaim','automatic_internal_compact','automatic_browser_subprocesses','memory_compression_auto_flush','background_cpu_priority_demotion','kernel_pool_monitor','kernel_leak_auto_remediate')){
+    foreach($flag in @('automatic_windows_reclaim','automatic_internal_compact','automatic_browser_subprocesses','memory_compression_auto_flush','background_cpu_priority_demotion','kernel_pool_monitor','kernel_leak_auto_remediate','defender_slow_mode')){
         if($null -eq $c.PSObject.Properties[$flag]){$c|Add-Member NoteProperty $flag $true -Force}
         elseif($c.$flag -isnot [bool]){throw ('Configurazione agente: flag booleano non valido per '+$flag)}
     }
@@ -29,7 +29,7 @@ function New-AgentState($Config) {
         HistoryFailure='';InventoryFailure='';OwnPrivateBytes=$null;OwnCpu=$null;OwnCpuOverSince=$null;StopReason='';LastDecision='';LastLoopClock=$null;LastLoopUtc=$null;LastResult=$null;KnownRequests=@{};NextDecision=0.0;
         NativeClient=$null;ActiveObservations=@{};ProcessCooldowns=@{};ModifiedProcesses=@{};ClampedProcesses=@{};InternalCompactions=0;WindowsReclaims=0;BrowserSubprocessReclaims=0;RestoredProcesses=0;LastDistributedCycle=0.0;LastInternalCompact=0.0;
         CompressionFlushes=0;LastCompressionFlushEpoch=$null;MemoryCompressionMiB=0.0;
-        DefenderOptimized=$false;LastDefenderOptimizationEpoch=$null;DefenderMsMpEngWsMiB=0.0;
+        DefenderOptimized=$false;LastDefenderOptimizationEpoch=$null;DefenderMsMpEngWsMiB=0.0;DefenderPauseUntilEpoch=$null;
         KernelNonPagedMiB=0.0;KernelPagedMiB=0.0;SystemHandles=0;KernelLeakProcess='';KernelLeakPid=0;KernelLeakHandles=0;KernelPoolWarning='';LastKernelCheckEpoch=$null;LastKernelEventEpoch=$null;KernelLeakSinceEpoch=$null;LastKernelRemediateEpoch=$null}
 }
 function Test-AgentHost([string]$HostName) {return $HostName.Length -le 253 -and $HostName -cmatch '^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$' -and $HostName.Contains('.') -and !$HostName.Contains('..')}

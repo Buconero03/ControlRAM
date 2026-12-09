@@ -9,7 +9,7 @@
 [![Core Nativo](https://img.shields.io/badge/Core-C%2B%2B20%20Native%20DLL-green.svg)](#architettura-del-software)
 [![Interfaccia](https://img.shields.io/badge/UI-WinForms%20Lightweight%20Dashboard-purple.svg)](#come-avviare-il-progetto)
 [![Efficacia Riscontrata](https://img.shields.io/badge/RAM%20Liberata-20%25%20--%2030%25%20Reale-brightgreen.svg)](#riscontro-reale-sul-campo-e-benefici-misurati)
-[![Tag GitHub](https://img.shields.io/badge/Tag-RAM%20Optimizer%20%7C%20Windows%2011%20%7C%20Defender%20Governor-informational.svg)](https://github.com/Buconero03/ControlRAM)
+[![Tag GitHub](https://img.shields.io/badge/Tag-RAM%20Optimizer%20%7C%20Kernel%20Purge%20%7C%20WSL2%20%7C%20Defender%20Governor-informational.svg)](https://github.com/Buconero03/ControlRAM)
 
 ---
 
@@ -147,23 +147,31 @@ Il progetto è strutturato per essere avviato tramite semplici script `.cmd` sit
 
 ---
 
-### File di Avvio Principali
+### File di Avvio e Utility Principali
 
 | File | Modalità | Descrizione |
 | :--- | :--- | :--- |
-| [`AUTOMATICO.cmd`](AUTOMATICO.cmd) | **Motore Background (Daemon)** | Avvia il cuore pulsante di AME in una finestra di console. Monitora costantemente la telemetria di memoria e CPU, applica gli interventi di bilanciamento e scrive lo stato in tempo reale. Può essere lasciato ridotto a icona. |
-| [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) | **Cruscotto Grafico (Dashboard GUI)** | Apre l'interfaccia grafica moderna ad altissima efficienza (WinForms a tema Deep Cyber Slate, consumo <25 MB di RAM). Mostra 5 card KPI (incluso l'uso totale della CPU di sistema), la tabella dei processi ottimizzati e i pulsanti d'azione rapida. |
-| [`engine/AVVIA.cmd`](engine/AVVIA.cmd) | **Bootstrap & Validazione** | Esegue la suite completa di verifica della build nativa e dei test di integrità (83 controlli automatici). Utile dopo modifiche al codice sorgente. |
+| [`AUTOMATICO.cmd`](AUTOMATICO.cmd) | **Motore Background (Daemon)** | Avvia il cuore pulsante di AME in una finestra di console. Monitora costantemente la telemetria di memoria, CPU e kernel, applica gli interventi di bilanciamento e scrive lo stato in tempo reale. Può essere lasciato ridotto a icona. |
+| [`AVVIA_COME_AMMINISTRATORE.cmd`](AVVIA_COME_AMMINISTRATORE.cmd) | **Motore Elevato (UAC)** | Avvia il motore AME come Amministratore, abilitando il throttle automatico di Windows Defender e l'auto-bonifica sui leak di handle di `TiWorker.exe`. |
+| [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) | **Cruscotto Grafico (Dashboard GUI)** | Apre l'interfaccia grafica WinForms (tema Deep Cyber Slate, <25 MB di RAM). Mostra 5 card KPI, processi gestiti, controllo Defender, **Svuota Kernel & Log** e **Svuota Tutto**. |
+| [`SVUOTA_TUTTO.cmd`](SVUOTA_TUTTO.cmd) | **Svuotamento Totale (Interattivo + UAC)** | Analizza **WSL2** (`vmmemWSL`), **Container** (`Docker`/`Podman`/`vmcompute`) e **processi VAD** con commit virtuale alto o handle leak; dopo conferma spegne WSL e Container, chiude i VAD approvati ed esegue la pulizia finale di Memoria Compressa, Liste Kernel NT (`WorkingSets`, `Modified`, `Standby`, `LowPriorityStandby`), System File Cache e Log. |
+| [`STATO_DEFENDER.cmd`](STATO_DEFENDER.cmd) | **Ispettore Live Defender & Menu Rapido** | Mostra uso CPU/RAM/I/O di `MsMpEng.exe`, i processi che generano I/O disco con CommandLine completa, moduli attivi, Event Log integrali non troncati, **Analisi Profonda 5s (Deep Trace)** e menu rapido per Limite `10%`, Stop scansioni o Pausa 10 minuti. |
+| [`DIAGNOSI_SERVICING.cmd`](DIAGNOSI_SERVICING.cmd) | **Diagnostica Windows Servicing** | Verifica lo stato di Windows Update, DISM, SFC e `CBS.log`. |
+| [`SBLOCCA_LEAK_TIWORKER.cmd`](SBLOCCA_LEAK_TIWORKER.cmd) | **Bonifica Leak TiWorker (UAC)** | Termina in sicurezza eventuali istanze `TiWorker.exe` bloccate con decine di migliaia di handle che gonfiano il Non-Paged Pool del kernel. |
+| [`engine/AVVIA.cmd`](engine/AVVIA.cmd) | **Bootstrap & Validazione** | Esegue la suite completa di verifica della build nativa e dei test (`83` controlli agente, `47` API processi, `31` bridge gestito). |
 
 ### Procedura Consigliata per il Primo Utilizzo:
-1. Fai doppio clic su [`AUTOMATICO.cmd`](AUTOMATICO.cmd) per avviare il motore di monitoraggio in background.
+1. Fai doppio clic su [`AUTOMATICO.cmd`](AUTOMATICO.cmd) (oppure [`AVVIA_COME_AMMINISTRATORE.cmd`](AVVIA_COME_AMMINISTRATORE.cmd)) per avviare il motore in background.
 2. Fai doppio clic su [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) per aprire la dashboard visiva.
 3. Dalla Dashboard puoi:
-   * Monitorare la percentuale di RAM e CPU usata in tempo reale;
-   * Cliccare su **"Ottimizza Ora"** per un recupero immediato di memoria su tutti i processi inattivi;
-   * Cliccare su **"Svuota Compressione"** per liberare la memoria compressa del kernel;
-   * Cliccare su **"Modalità Gioco (Clamp)"** per bloccare la RAM di un processo specifico;
-   * Cliccare su **"Ferma e Ripristina"** per chiudere AME e ripristinare istantaneamente tutti i processi alle priorità standard di Windows.
+   * Monitorare pressione RAM, CPU totale, memoria compressa e **allerte Kernel Non-Paged Pool / Handle Leak** in tempo reale;
+   * Cliccare su **"Ottimizza Ora"** per un recupero immediato di memoria sui processi inattivi;
+   * Cliccare su **"Svuota Compressione"** per liberare la memoria compressa del kernel (con protezione `PulseFlushMemory` anti falso auto-arresto);
+   * Cliccare su **"Limita Defender"** per ispezionare cosa sta scansionando `MsMpEng.exe`, eseguire il Deep Trace a 5s, applicare la Modalità Lenta al `10%` o sospendere la Real-Time per 10 minuti;
+   * Cliccare su **"Svuota Kernel & Log"** per svuotare le 4 liste NT via `NtSetSystemInformation(80)` + FileCache con verifica `NTSTATUS` e pulizia log;
+   * Cliccare su **"Svuota Tutto"** (oppure usare [`SVUOTA_TUTTO.cmd`](SVUOTA_TUTTO.cmd)) per ispezionare e spegnere **WSL2**, **Container (`Docker`/`Podman`/`vmcompute`)** e **processi VAD/leak** selezionati, eseguendo poi la pulizia finale completa di compressione, kernel e log;
+   * Cliccare su **"Modalità Gioco (Clamp)"** per imporre un tetto RAM fisso a un processo specifico;
+   * Cliccare su **"Ferma e Ripristina"** per chiudere AME e ripristinare subito priorità e memoria standard di Windows.
 
 ---
 
@@ -213,7 +221,11 @@ Questo progetto è distribuito sotto licenza aperta per scopi di studio, test e 
 
 ## 🏷️ Tag, Argomenti e Parole Chiave del Repository
 
-Questo repository è catalogato con i seguenti tag per facilitarne la ricerca e indicizzazione su GitHub:
+Questo repository è catalogato con tutti i seguenti topic GitHub e parole chiave per massimizzarne la ricerca e l'indicizzazione:
 
-`ram-optimizer` · `memory-cleaner` · `ram-cleaner` · `windows-11` · `windows-10` · `performance-optimization` · `wsl2` · `memory-compression` · `windows-defender` · `resource-governor` · `working-set` · `ecoqos` · `process-manager` · `cpp20` · `powershell` · `winforms` · `system-utility`
+**Topic GitHub e Parole Chiave:**  
+`ram-optimizer` · `memory-cleaner` · `ram-cleaner` · `windows-11` · `windows-10` · `performance` · `performance-optimization` · `wsl2` · `memory-compression` · `memory-management` · `standby-list` · `memory-leak` · `windows-defender` · `resource-governor` · `working-set` · `ecoqos` · `process-manager` · `cpp20` · `powershell` · `winforms` · `system-utility`
+
+**Parole Chiave Tecniche Aggiuntive:**  
+`kernel-pool-monitor` · `non-paged-pool` · `handle-leak-detector` · `tiworker-fix` · `msmpeng-cpu-limiter` · `vmmemwsl-cleaner` · `docker-ram-cleanup` · `ntsetsysteminformation` · `vad-process-cleaner` · `svuota-tutto` · `windows-memory-tuning`
 

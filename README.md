@@ -9,7 +9,7 @@
 [![Native Core](https://img.shields.io/badge/Core-C%2B%2B20%20Native%20DLL-green.svg)](#5-lane-engine-architecture-multi-lane-system)
 [![Interface](https://img.shields.io/badge/UI-WinForms%20Lightweight%20Dashboard-purple.svg)](#how-to-run-the-project)
 [![Observed Savings](https://img.shields.io/badge/RAM%20Reclaimed-20%25%20--%2030%25%20Real-brightgreen.svg)](#real-world-field-results-and-measured-savings)
-[![GitHub Topics](https://img.shields.io/badge/Topics-RAM%20Optimizer%20%7C%20Windows%2011%20%7C%20Defender%20Governor-informational.svg)](https://github.com/Buconero03/ControlRAM)
+[![GitHub Topics](https://img.shields.io/badge/Topics-RAM%20Optimizer%20%7C%20Kernel%20Purge%20%7C%20WSL2%20%7C%20Defender%20Governor-informational.svg)](https://github.com/Buconero03/ControlRAM)
 
 ---
 
@@ -147,21 +147,29 @@ AME is designed for straightforward execution via root `.cmd` batch scripts with
 
 ---
 
-### Main Startup Scripts
+### Main Startup & Utility Scripts
 
 | Script | Mode | Description |
 | :--- | :--- | :--- |
-| [`AUTOMATICO.cmd`](AUTOMATICO.cmd) | **Background Engine (Daemon)** | Launches the core AME engine in a console window. Continuously gathers memory/CPU telemetry, executes balancing cycles, and writes live status. Can remain minimized. |
-| [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) | **GUI Dashboard** | Opens the ultra-low-footprint WinForms interface (Deep Cyber Slate theme, <25 MB RAM). Displays 5 live KPI cards (including total system CPU usage), the managed process table, and action controls. |
-| [`engine/AVVIA.cmd`](engine/AVVIA.cmd) | **Bootstrap & Validation** | Runs native compilation checks and executes the full validation test suite (83 automated unit checks). Useful after modifying source code. |
+| [`AUTOMATICO.cmd`](AUTOMATICO.cmd) | **Background Engine (Daemon)** | Launches the core AME engine in a console window. Continuously gathers memory/CPU/kernel telemetry, executes balancing cycles, and writes live status. Can remain minimized. |
+| [`AVVIA_COME_AMMINISTRATORE.cmd`](AVVIA_COME_AMMINISTRATORE.cmd) | **Elevated Daemon (UAC)** | Starts the background AME engine with Administrator privileges, enabling automatic Windows Defender throttling and `TiWorker.exe` handle-leak auto-remediation. |
+| [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) | **GUI Dashboard** | Opens the ultra-low-footprint WinForms interface (Deep Cyber Slate theme, <25 MB RAM). Displays 5 live KPI cards, managed processes, Defender controls, Kernel Purge, and **Svuota Tutto**. |
+| [`SVUOTA_TUTTO.cmd`](SVUOTA_TUTTO.cmd) | **Full Deep Purge (Interactive + UAC)** | Scans active WSL2 (`vmmemWSL`), Containers (`Docker` / `Podman` / `vmcompute`), and high-commit/handle-leak **VAD** processes; after confirmation, shuts them down and runs a final Memory Compression + NT Kernel Lists (`WorkingSets`, `Modified`, `Standby`, `LowPriorityStandby`) + File Cache + Log sweep. |
+| [`STATO_DEFENDER.cmd`](STATO_DEFENDER.cmd) | **Defender Live Inspector & Menu** | Shows live `MsMpEng.exe` CPU/RAM/I/O breakdown, top disk I/O trigger processes with full CommandLines, protection modules, un-truncated XML Event Logs, 5s `DeepTrace` (UAC), and quick `10%` Slow Mode / Stop / 10-min Pause actions. |
+| [`DIAGNOSI_SERVICING.cmd`](DIAGNOSI_SERVICING.cmd) | **Windows Servicing Diagnostics** | Checks Windows Update / DISM / SFC health and `CBS.log` servicing status. |
+| [`SBLOCCA_LEAK_TIWORKER.cmd`](SBLOCCA_LEAK_TIWORKER.cmd) | **TiWorker Leak Recovery (UAC)** | Safely terminates stuck `TiWorker.exe` instances experiencing severe handle leaks draining Kernel Non-Paged Pool. |
+| [`engine/AVVIA.cmd`](engine/AVVIA.cmd) | **Bootstrap & Validation** | Runs native compilation checks and executes the full validation test suite (`83` agent checks, `47` API checks, `31` bridge checks). Useful after modifying source code. |
 
 ### Recommended Getting Started Steps:
-1. Double-click [`AUTOMATICO.cmd`](AUTOMATICO.cmd) to start the background engine.
+1. Double-click [`AUTOMATICO.cmd`](AUTOMATICO.cmd) (or [`AVVIA_COME_AMMINISTRATORE.cmd`](AVVIA_COME_AMMINISTRATORE.cmd) for full admin features) to start the background engine.
 2. Double-click [`STATO_AUTOMATICO.cmd`](STATO_AUTOMATICO.cmd) to open the monitoring dashboard.
 3. From the Dashboard you can:
-   * Monitor live RAM pressure and total system CPU activity;
+   * Monitor live RAM pressure, total system CPU, compressed memory, and **Kernel Non-Paged Pool / Handle Leak alerts**;
    * Click **"Ottimizza Ora" (Optimize Now)** for an immediate multi-lane memory reclaim;
-   * Click **"Svuota Compressione" (Flush Compression)** to purge Windows kernel compressed memory;
+   * Click **"Svuota Compressione" (Flush Compression)** to purge Windows kernel compressed memory (with safe `PulseFlushMemory` budget protection);
+   * Click **"Limita Defender"** to inspect live `MsMpEng.exe` activity, run a 5-second Deep Trace, enforce `10%` Slow Mode (`LowCpuPriority`), or pause Real-Time scanning for 10 minutes;
+   * Click **"Svuota Kernel & Log"** to invoke `NtSetSystemInformation(80)` (`EmptyWorkingSets`, `FlushModifiedList`, `PurgeStandbyList`, `PurgeLowPriorityStandbyList`) + `SetSystemFileCacheSize` with verified `NTSTATUS` reporting and local log cleanup;
+   * Click **"Svuota Tutto"** (or run [`SVUOTA_TUTTO.cmd`](SVUOTA_TUTTO.cmd)) to cleanly review and shut down **WSL2**, **Containers (`Docker`/`Podman`/`vmcompute`)**, and selected heavy-commit/handle-leak **VAD processes**, followed by a full final Kernel & Log purge;
    * Click **"Modalità Gioco (Clamp)"** to enforce a fixed RAM ceiling on a heavy process;
    * Click **"Ferma e Ripristina" (Stop & Restore)** to gracefully exit AME and restore all processes to normal Windows priority levels.
 
@@ -213,7 +221,11 @@ Distributed under an open research license for testing, study, and Windows resou
 
 ## 🏷️ Topics, Tags & Discoverability
 
-This repository is tagged with the following topics for search indexing and categorization:
+This repository is tagged with the following GitHub topics and keywords for search indexing and categorization:
 
-`ram-optimizer` · `memory-cleaner` · `ram-cleaner` · `windows-11` · `windows-10` · `performance-optimization` · `wsl2` · `memory-compression` · `windows-defender` · `resource-governor` · `working-set` · `ecoqos` · `process-manager` · `cpp20` · `powershell` · `winforms` · `system-utility`
+**GitHub Topics & Keywords:**  
+`ram-optimizer` · `memory-cleaner` · `ram-cleaner` · `windows-11` · `windows-10` · `performance` · `performance-optimization` · `wsl2` · `memory-compression` · `memory-management` · `standby-list` · `memory-leak` · `windows-defender` · `resource-governor` · `working-set` · `ecoqos` · `process-manager` · `cpp20` · `powershell` · `winforms` · `system-utility`
+
+**Additional Search Keywords:**  
+`kernel-pool-monitor` · `non-paged-pool` · `handle-leak-detector` · `tiworker-fix` · `msmpeng-cpu-limiter` · `vmmemwsl-cleaner` · `docker-ram-cleanup` · `ntsetsysteminformation` · `vad-process-cleaner` · `deep-purge` · `windows-memory-tuning`
 

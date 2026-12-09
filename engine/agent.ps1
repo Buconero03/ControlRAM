@@ -53,7 +53,9 @@ try{
                 try{
                     if(!$script:agent.Samplers.ContainsKey($browser)){$script:agent.Samplers[$browser]=[AmeComparison.Sampler]::new($browser.ToLowerInvariant(),$PSScriptRoot)}
                     $reading=$script:agent.Samplers[$browser].Read();$script:agent.Readings[$browser]=@{At=$clock.Elapsed.TotalSeconds;Reading=$reading}
-                    if($null -ne $reading.OwnPrivateBytes -and $reading.OwnPrivateBytes -gt $script:agent.Config.maximum_own_private_mib*1MB){$script:agent.StopReason='Budget RAM privata AME superato: agente fermato.'}
+                    $pulseNowEpoch=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+                    $inPulseGrace=$script:agent.PulseFlushActive -or ($null -ne $script:agent.PulseFlushGraceUntilEpoch -and $pulseNowEpoch -le [int64]$script:agent.PulseFlushGraceUntilEpoch)
+                    if(!$inPulseGrace -and $null -ne $reading.OwnPrivateBytes -and $reading.OwnPrivateBytes -gt $script:agent.Config.maximum_own_private_mib*1MB){$script:agent.StopReason='Budget RAM privata AME superato: agente fermato.'}
                 }catch{$script:agent.Readings.Remove($browser);if($script:agent.Pending -and $script:agent.Pending.Browser -eq $browser){Set-AgentResult 'incomplete' 'Lettura memoria non disponibile.'}}
             }
             $script:agent.LastMetrics=$now

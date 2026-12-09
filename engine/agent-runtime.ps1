@@ -175,9 +175,27 @@ function Stop-AgentInventory {
     if(!$i.Process.HasExited){[IO.File]::WriteAllText($i.Stop,'stop');[void]$i.Process.WaitForExit(5000)}
     if($i.Tail){$i.Tail.Dispose()};$i.Process.Dispose();$script:agentInventory=$null
 }
+function Invoke-AmeSafePulseFlush($a,[uint64]$TargetBytes = 1536MB) {
+    if(!$a -or !$a.NativeClient){return 0.0}
+    $a.PulseFlushActive=$true
+    $a.PulseFlushGraceUntilEpoch=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+12
+    try{
+        return [double]$a.NativeClient.PulseFlushMemory($TargetBytes)
+    }finally{
+        $a.PulseFlushActive=$false
+        $a.PulseFlushGraceUntilEpoch=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()+10
+        $a.OwnPrivateOverSince=$null
+        try{[GC]::Collect()}catch{}
+    }
+}
 function Update-AgentOwnBudget($Rows,[double]$At) {
+    $nowEpoch=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    if($script:agent.PulseFlushActive -or ($null -ne $script:agent.PulseFlushGraceUntilEpoch -and $nowEpoch -le [int64]$script:agent.PulseFlushGraceUntilEpoch)){
+        $script:agent.OwnPrivateOverSince=$null
+        return
+    }
     $own=@($Rows|Where-Object {$_.pid -eq $script:agentProcessId -or [string]::Equals([string]$_.image_path,(Join-Path $PSScriptRoot 'build\ame.exe'),[StringComparison]::OrdinalIgnoreCase) -or [string]::Equals([string]$_.image_path,(Join-Path $PSScriptRoot 'build\ame-browser-host.exe'),[StringComparison]::OrdinalIgnoreCase)})
-    if(!$own.Count -or @($own|Where-Object {$null -eq $_.private_working_set_bytes -or !$_.memory_available}).Count){$script:agent.OwnPrivateBytes=$null;$script:agent.OwnCpu=$null;$script:agent.OwnCpuOverSince=$null;return}
+    if(!$own.Count -or @($own|Where-Object {$null -eq $_.private_working_set_bytes -or !$_.memory_available}).Count){$script:agent.OwnPrivateBytes=$null;$script:agent.OwnCpu=$null;$script:agent.OwnCpuOverSince=$null;$script:agent.OwnPrivateOverSince=$null;return}
     # PowerShell 5.1: project dictionary values before measuring, retaining the availability gates above.
     $script:agent.OwnPrivateBytes=($own|ForEach-Object {[double]$_.private_working_set_bytes}|Measure-Object -Sum).Sum
     if($script:agent.OwnPrivateBytes -ge 128MB){
@@ -474,7 +492,7 @@ function Invoke-AmeCascadeDecompression($a, [string]$Reason = 'automatico') {
     Start-Sleep -Milliseconds 800
 
     # 4. Secondo tentativo di sgonfiamento della memoria compressa
-    $retryPulseFreed = [double]$a.NativeClient.PulseFlushMemory([uint64]1536MB)
+    $retryPulseFreed = Invoke-AmeSafePulseFlush $a ([uint64]1536MB)
     return [pscustomobject]@{
         RetryFreed = $retryPulseFreed
         WslDropped = $wslDropped
@@ -710,7 +728,7 @@ function Invoke-DistributedMemoryCycle([double]$Now,[bool]$Force=$false) {
             $minAutoCooldownHours = 0.5
             if($hoursElapsed -ge $targetHours -or ($compMiB -ge $thresholdMiB -and $hoursElapsed -ge $minAutoCooldownHours)){
                 $reason=if($compMiB -ge $thresholdMiB){"Soglia superata ($compMiB MiB >= $thresholdMiB MiB)"}else{"Intervallo raggiunto ({0:N1} h >= {1:N0} h)" -f $hoursElapsed,$targetHours}
-                $pulseFreed=[double]$a.NativeClient.PulseFlushMemory([uint64]1536MB)
+                $pulseFreed=Invoke-AmeSafePulseFlush $a ([uint64]1536MB)
                 $freedMiB=[math]::Round($pulseFreed/1MB,1)
                 if($freedMiB -le 0){
                     # Windows trattiene la compressione: avvia sblocco a cascata
@@ -721,9 +739,9 @@ function Invoke-DistributedMemoryCycle([double]$Now,[bool]$Force=$false) {
                         $a.LastCompressionFlushEpoch = $nowEpoch
                         $msg = 'Memory Pulse Flush completato con sblocco a cascata ('+$reason+'): svuotata memoria compressa di Windows (-'+$freedMiB+' MiB).'
                     }else{
-                        # Imposta cooldown breve (90 secondi) per riprovare appena la RAM cala
-                        $a.LastCompressionFlushEpoch = $nowEpoch - ([int](($minAutoCooldownHours * 3600) - 90))
-                        $msg = 'Memory Pulse Flush ('+$reason+'): 0 MiB rilasciati. RAM satura: Windows trattiene la memoria compressa. Eseguito sblocco a cascata (WSL2/processi); riprovo tra 90s.'
+                        # Imposta cooldown di 5 minuti (300s) per evitare loop continui ad alta pressione
+                        $a.LastCompressionFlushEpoch = $nowEpoch - ([int](($minAutoCooldownHours * 3600) - 300))
+                        $msg = 'Memory Pulse Flush ('+$reason+'): 0 MiB rilasciati. RAM satura: Windows trattiene la memoria compressa. Eseguito sblocco a cascata (WSL2/processi); riprovo tra 5m.'
                     }
                 }else{
                     $a.LastCompressionFlushEpoch = $nowEpoch
@@ -802,7 +820,7 @@ function Poll-AgentInternalApiBus([double]$Now) {
                 $reply=@{ok=$true;restored=$restored}
             }elseif($action -eq 'flush_compression'){
                 if(!$script:agent.NativeClient){throw 'API nativa non inizializzata.'}
-                $freed=[double]$script:agent.NativeClient.PulseFlushMemory([uint64]1536MB)
+                $freed=Invoke-AmeSafePulseFlush $script:agent ([uint64]1536MB)
                 $freedMiB=[math]::Round($freed/1MB,1)
                 $nowEpoch=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
                 if($freedMiB -le 0){

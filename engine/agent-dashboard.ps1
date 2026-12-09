@@ -244,13 +244,14 @@ $restartBtn    = New-StyledButton 'Riavvia e Resetta'       (New-Object Drawing.
 $optimizeBtn   = New-StyledButton 'Ottimizza Ora'           (New-Object Drawing.Size(130, 32)) $cBtnPrimaryBg     $cBtnPrimaryBorder     $cBtnPrimaryText       $cBtnPrimaryHover
 $flushCompBtn  = New-StyledButton 'Svuota Compressione'     (New-Object Drawing.Size(165, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
 $defenderBtn   = New-StyledButton 'Limita Defender'         (New-Object Drawing.Size(140, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
-$purgeKernelBtn= New-StyledButton 'Svuota Kernel & Log'     (New-Object Drawing.Size(170, 32)) $cBtnAmberBg       $cBtnAmberBorder       $cBtnAmberText         $cBtnAmberHover
-$clampBtn      = New-StyledButton 'Modalita Gioco (Clamp)'  (New-Object Drawing.Size(185, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
-$startupBtn    = New-StyledButton 'Avvio Windows: OFF'      (New-Object Drawing.Size(150, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cTextDim              $cBtnBaseHover
-$export        = New-StyledButton 'Esporta Diagnosi'        (New-Object Drawing.Size(140, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
-$folder        = New-StyledButton 'Regole Config'           (New-Object Drawing.Size(120, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
+$purgeKernelBtn= New-StyledButton 'Svuota Kernel & Log'     (New-Object Drawing.Size(162, 32)) $cBtnAmberBg       $cBtnAmberBorder       $cBtnAmberText         $cBtnAmberHover
+$fullPurgeBtn  = New-StyledButton 'Svuota Tutto'            (New-Object Drawing.Size(122, 32)) $cBtnDangerBg      $cBtnDangerBorder      $cBtnDangerText        $cBtnDangerHover
+$clampBtn      = New-StyledButton 'Modalita Gioco (Clamp)'  (New-Object Drawing.Size(176, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
+$startupBtn    = New-StyledButton 'Avvio Windows: OFF'      (New-Object Drawing.Size(148, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cTextDim              $cBtnBaseHover
+$export        = New-StyledButton 'Esporta Diagnosi'        (New-Object Drawing.Size(136, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
+$folder        = New-StyledButton 'Regole Config'           (New-Object Drawing.Size(116, 32)) $cBtnBaseBg        $cBtnBaseBorder        $cBtnBaseText          $cBtnBaseHover
 
-foreach($btn in @($startBtn, $stop, $restartBtn, $optimizeBtn, $flushCompBtn, $defenderBtn, $purgeKernelBtn, $clampBtn, $startupBtn, $export, $folder)){ [void]$buttons.Controls.Add($btn) }
+foreach($btn in @($startBtn, $stop, $restartBtn, $optimizeBtn, $flushCompBtn, $defenderBtn, $purgeKernelBtn, $fullPurgeBtn, $clampBtn, $startupBtn, $export, $folder)){ [void]$buttons.Controls.Add($btn) }
 
 # --- RIGA 2: Card Dettaglio Interventi & Telemetria ---
 $infoPanel = New-Object Windows.Forms.Panel
@@ -907,6 +908,174 @@ $purgeKernelBtn.Add_Click({
         Update-AgentView
     }catch{
         $lblIntervention.Text = 'Errore svuotamento Kernel: ' + $_.Exception.Message
+        $lblIntervention.ForeColor = $cRed
+    }
+})
+
+function Show-DeepPurgeDialog {
+    $deepScript = Join-Path $PSScriptRoot 'deep-purge-all.ps1'
+    $dlg = New-Object Windows.Forms.Form
+    $dlg.Text = 'ControlRAM - Svuota Tutto (WSL, Container, VAD e Kernel)'
+    $dlg.Size = New-Object Drawing.Size(780, 560)
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false; $dlg.MinimizeBox = $false
+    $dlg.BackColor = $cBg; $dlg.ForeColor = $cText
+    $dlg.Font = New-Object Drawing.Font('Segoe UI', 9.5)
+
+    $lblHead = New-Object Windows.Forms.Label
+    $lblHead.Location = New-Object Drawing.Point(16, 12); $lblHead.Size = New-Object Drawing.Size(740, 22)
+    $lblHead.Text = 'SVUOTAMENTO TOTALE: WSL2 + CONTAINER + PROCESSI VAD/LEAK + PULIZIA FINALE KERNEL'
+    $lblHead.Font = New-Object Drawing.Font('Segoe UI', 10, [Drawing.FontStyle]::Bold)
+    $lblHead.ForeColor = $cRed
+
+    $lblSnap = New-Object Windows.Forms.Label
+    $lblSnap.Location = New-Object Drawing.Point(16, 38); $lblSnap.Size = New-Object Drawing.Size(740, 36)
+    $lblSnap.ForeColor = $cTextDim
+    $lblSnap.Text = 'Scansione memoria, WSL, container e processi VAD in corso...'
+
+    $chkWsl = New-Object Windows.Forms.CheckBox
+    $chkWsl.Location = New-Object Drawing.Point(16, 80); $chkWsl.Size = New-Object Drawing.Size(740, 22)
+    $chkWsl.Checked = $true; $chkWsl.ForeColor = $cText
+    $chkWsl.Text = 'Spegni WSL2 (wsl --shutdown + vmmemWSL / wslhost / wslservice)'
+
+    $chkCont = New-Object Windows.Forms.CheckBox
+    $chkCont.Location = New-Object Drawing.Point(16, 104); $chkCont.Size = New-Object Drawing.Size(740, 22)
+    $chkCont.Checked = $true; $chkCont.ForeColor = $cText
+    $chkCont.Text = 'Ferma Container & VM Host (Docker / Podman / vmwp / vmcompute)'
+
+    $chkKernel = New-Object Windows.Forms.CheckBox
+    $chkKernel.Location = New-Object Drawing.Point(16, 128); $chkKernel.Size = New-Object Drawing.Size(740, 22)
+    $chkKernel.Checked = $true; $chkKernel.ForeColor = $cText
+    $chkKernel.Text = 'Pulizia finale completa: Compressione + 4 Liste Kernel NT + FileCache + Log AME'
+
+    $lblVad = New-Object Windows.Forms.Label
+    $lblVad.Location = New-Object Drawing.Point(16, 158); $lblVad.Size = New-Object Drawing.Size(740, 20)
+    $lblVad.Text = 'Processi VAD / Commit Alto / Handle Leak rilevati (spunta quelli da chiudere):'
+    $lblVad.ForeColor = $cAmber; $lblVad.Font = New-Object Drawing.Font('Segoe UI', 9.25, [Drawing.FontStyle]::Bold)
+
+    $clbVad = New-Object Windows.Forms.CheckedListBox
+    $clbVad.Location = New-Object Drawing.Point(16, 182); $clbVad.Size = New-Object Drawing.Size(734, 175)
+    $clbVad.CheckOnClick = $true
+    $clbVad.BackColor = $cConsoleBg; $clbVad.ForeColor = $cText
+    $clbVad.Font = New-Object Drawing.Font('Consolas', 8.75)
+    $clbVad.BorderStyle = [Windows.Forms.BorderStyle]::FixedSingle
+
+    $txtOut = New-Object Windows.Forms.TextBox
+    $txtOut.Location = New-Object Drawing.Point(16, 366); $txtOut.Size = New-Object Drawing.Size(734, 90)
+    $txtOut.Multiline = $true; $txtOut.ReadOnly = $true; $txtOut.ScrollBars = 'Vertical'
+    $txtOut.BackColor = $cConsoleBg; $txtOut.ForeColor = [Drawing.Color]::FromArgb(226, 232, 240)
+    $txtOut.Font = New-Object Drawing.Font('Consolas', 8.75)
+    $txtOut.BorderStyle = [Windows.Forms.BorderStyle]::FixedSingle
+
+    $script:deepVadItems = @()
+    $loadInspect = {
+        $clbVad.Items.Clear()
+        $script:deepVadItems = @()
+        try {
+            $raw = (& $deepScript -InspectOnly | Select-Object -Last 1)
+            $info = $raw | ConvertFrom-Json
+            $sn = $info.snapshot
+            $wslCnt = @($info.wsl.processes).Count
+            $cntCnt = @($info.containers.processes).Count
+            $lblSnap.Text = ("RAM lib.: {0:N1}/{1:N1} MiB | Commit: {2:N1}/{3:N1} MiB | NonPaged: {4:N1} MiB | Comp: {5:N1} MiB | Handle: {6}`r`nWSL2: attivo={7} ({8} proc.) | Container/VM: vmcompute={9} ({10} proc.)" -f `
+                $sn.AvailMiB, $sn.PhysTotalMiB, $sn.CommitTotMiB, $sn.CommitLimMiB, $sn.NonPagedMiB, $sn.CompressionMiB, $sn.Handles, $info.wsl.active, $wslCnt, $info.containers.vmcompute_running, $cntCnt)
+            foreach ($v in @($info.vad_candidates)) {
+                $script:deepVadItems += $v
+                $label = ("PID:{0,-6} {1,-16} Priv:{2,7:N1} MiB | Hnd:{3,6} | {4} | {5}" -f $v.pid, $v.name, $v.priv_mib, $v.handles, $v.reason, $v.cmd)
+                $idx = $clbVad.Items.Add($label)
+                $clbVad.SetItemChecked($idx, [bool]$v.default_selected)
+            }
+            if ($clbVad.Items.Count -eq 0) {
+                $txtOut.Text = 'Nessun processo VAD/pesante sopra soglia rilevato al momento.'
+            }
+        } catch {
+            $lblSnap.Text = 'Errore ispezione: ' + $_.Exception.Message
+        }
+    }
+
+    $btnSelNone = New-StyledButton 'Deseleziona VAD' (New-Object Drawing.Size(130, 34)) $cBtnBaseBg $cBtnBaseBorder $cBtnBaseText $cBtnBaseHover
+    $btnSelNone.Location = New-Object Drawing.Point(16, 468)
+    $btnSelNone.Add_Click({
+        for ($i = 0; $i -lt $clbVad.Items.Count; $i++) { $clbVad.SetItemChecked($i, $false) }
+    })
+
+    $btnRefresh = New-StyledButton 'Aggiorna Lista' (New-Object Drawing.Size(125, 34)) $cBtnBaseBg $cBtnBaseBorder $cBtnBaseText $cBtnBaseHover
+    $btnRefresh.Location = New-Object Drawing.Point(154, 468)
+    $btnRefresh.Add_Click({ & $loadInspect })
+
+    $btnExec = New-StyledButton 'Esegui Svuota Tutto (UAC)' (New-Object Drawing.Size(220, 34)) $cBtnDangerBg $cBtnDangerBorder $cBtnDangerText $cBtnDangerHover
+    $btnExec.Location = New-Object Drawing.Point(530, 468)
+    $btnExec.Add_Click({
+        $selectedPids = @()
+        for ($i = 0; $i -lt $clbVad.Items.Count; $i++) {
+            if ($clbVad.GetItemChecked($i) -and $i -lt $script:deepVadItems.Count) {
+                $selectedPids += [int]$script:deepVadItems[$i].pid
+            }
+        }
+        $ask = [Windows.Forms.MessageBox]::Show(
+            ("Confermi l'esecuzione completa?`r`n- Spegni WSL2: {0}`r`n- Ferma Container/vmcompute: {1}`r`n- Termina processi VAD selezionati: {2}`r`n- Pulizia finale Kernel/Compressione/Log: {3}" -f $chkWsl.Checked, $chkCont.Checked, $selectedPids.Count, $chkKernel.Checked),
+            'Conferma Svuota Tutto',
+            [Windows.Forms.MessageBoxButtons]::YesNo,
+            [Windows.Forms.MessageBoxIcon]::Warning
+        )
+        if ($ask -ne [Windows.Forms.DialogResult]::Yes) { return }
+
+        $txtOut.Text = 'Esecuzione Svuota Tutto in corso (conferma eventuale prompt UAC)...'
+        $dlg.Refresh()
+        $resFile = Join-Path ([IO.Path]::GetTempPath()) ('ame-deep-gui-' + [guid]::NewGuid().ToString('N') + '.json')
+        $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $argsList = @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $deepScript + '"'), '-Execute',
+            '-ResultPath', ('"' + $resFile + '"')
+        )
+        if (-not $chkWsl.Checked) { $argsList += '-SkipWsl' }
+        if (-not $chkCont.Checked) { $argsList += '-SkipContainers' }
+        if (-not $chkKernel.Checked) { $argsList += '-SkipKernelAndLogs' }
+        if ($selectedPids.Count -gt 0) {
+            $argsList += @('-KillPids', ($selectedPids -join ','))
+        }
+        try {
+            $isAdmNow = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            if ($isAdmNow) {
+                $proc = Start-Process -FilePath $psExe -ArgumentList ($argsList -join ' ') -WindowStyle Hidden -Wait -PassThru
+            } else {
+                $proc = Start-Process -FilePath $psExe -ArgumentList ($argsList -join ' ') -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+            }
+            if (Test-Path -LiteralPath $resFile) {
+                $res = Get-Content -LiteralPath $resFile -Raw | ConvertFrom-Json
+                try { [IO.File]::Delete($resFile) } catch {}
+                $outLines = @([string]$res.message) + @($res.actions_log | ForEach-Object { "- $_" })
+                if ($res.kernel_message) { $outLines += ("- " + [string]$res.kernel_message) }
+                $txtOut.Text = ($outLines -join "`r`n")
+                $lblIntervention.Text = [string]$res.message
+                $lblIntervention.ForeColor = $cGreen
+                if ($chkKernel.Checked) {
+                    try { [void](Invoke-AmeInternalApiCommand -Command @{command='clear_logs';message=[string]$res.message} -Root $PSScriptRoot) } catch {}
+                    $log.Text = ''
+                }
+            } else {
+                $txtOut.Text = "Completato con codice $($proc.ExitCode)."
+            }
+            & $loadInspect
+            Update-AgentView
+        } catch {
+            try { if (Test-Path -LiteralPath $resFile) { [IO.File]::Delete($resFile) } } catch {}
+            $txtOut.Text = 'Operazione annullata o non riuscita: ' + $_.Exception.Message
+        }
+    })
+
+    [void]$dlg.Controls.AddRange(@($lblHead, $lblSnap, $chkWsl, $chkCont, $chkKernel, $lblVad, $clbVad, $txtOut, $btnSelNone, $btnRefresh, $btnExec))
+    $dlg.Add_Shown({ & $loadInspect })
+    [void]$dlg.ShowDialog($view)
+}
+
+$fullPurgeBtn.Add_Click({
+    try {
+        Show-DeepPurgeDialog
+        Update-AgentView
+    } catch {
+        $lblIntervention.Text = 'Errore Svuota Tutto: ' + $_.Exception.Message
         $lblIntervention.ForeColor = $cRed
     }
 })
